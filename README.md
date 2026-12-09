@@ -5,8 +5,14 @@ RingNet is a tool for visualizing multimodal data in networks and is accessible 
 Alternatively, you can use the R package to export a `JSON` file that can be customized and visualized further using our JavaScript frontend.
 <img width="1900" height="652" alt="Image" src="https://github.com/user-attachments/assets/229ba007-7f1a-4a86-ab71-acd61612552d" />
 
+[Open the gene network demo](https://ringnet.rd.tuni.fi/cmt_figures/viewer.html?demo=1)
+
+In the browser, use **CSV dataset** to drop a dataset ZIP or individual CSV/TSV files, check the file assignments, and select **Upload** followed by **Run**. Under **Download example data**, complete CSV archives let you try the analysis workflow, and ready-to-view JSON examples open directly in the viewer. Use **Import JSON** to open a JSON file locally, or **JSON / snapshot** to upload a JSON file or a saved snapshot ZIP and create a session link.
+
+The viewer provides directed and undirected views, interactive layout and filtering, and an inspector for gene profiles, sample measurements, and variation scores. Use **Export** to save the current view as PNG, the full network as SVG, or the current session as JSON.
+
 ## Overview
-The core function is `ringnet`, which:
+The core function of the R package is `ringnet`, which:
 
 - loads an interaction graph (edges + nodes),
 
@@ -16,9 +22,9 @@ The core function is `ringnet`, which:
 
 - intersects samples and genes across inputs,builds community subgraphs and computes layouts/degree statistics,
 
-- selects Top-N nodes per community (optional),
-
 - writes a compact JSON for downstream visualization.
+
+The current web builder retains all nodes by default (`TOP_N = Inf`). It aligns samples across the supplied data layers and sample-group table, when present. It keeps graph nodes with missing feature values and represents those values as missing in the corresponding layers. When numeric matrices are provided, at least one feature must match the network.
 
 ## Repository Structure
 ```
@@ -55,7 +61,9 @@ library(ringnet, lib.loc = libdir)
 ## Inputs and Data Preparation
 ### Required inputs
 
-RingNet requires three CSV files:
+The web portal accepts dataset ZIPs or individual CSV/TSV files. Its numbered input slots are `00` Edges, `01` Nodes, `02` Node groups (optional), `03`–`06` Data 1–4, and `07` Sample groups. Review the file assignments before uploading. All four web data slots accept finite numeric values, including continuous values, and retain missing entries. The web builder requires at least one numeric matrix or a sample-group table. A node-group file can use `community` or `index` for the group column. Sample groups can use nonnegative integer codes or text labels.
+
+The R package requires three CSV files:
 
  - Graph Edges: interaction network edges
 
@@ -73,8 +81,8 @@ At least one of the following omics matrices must be provided:
 
 ******1) Graph Edges CSV format (required)******
 
-Must contain either:`from`, `to`, `weight`. 
-Optional columns: interact.
+Must contain either `from` and `to`, or `source` and `target`.
+Optional columns: `weight` and `interact`.
 
 ******2) Graph Nodes CSV format (required)******
 
@@ -88,7 +96,7 @@ Must contain: `community`,and `cellgroup` or `name` or `gene`. RingNet will buil
 
 ******4) omics matrices (optional but at least one required)******
 
-Each omics matrix is a CSV loaded with: The samples are rows by default, genes are columns in `gene - gene network`. However, if the data is `patient - patient network`, the rows are the name of genes,column names are the sample ID of patients. Similarly, in `single cell network` type,the rows are the name of cell group, the name of columns are proteins or genes.
+Each omics matrix is a CSV with row identifiers in the first column. In a gene–gene network, rows are samples and columns are genes. In a patient–patient network, rows are genes or features and columns are patient IDs. For the R package's single-cell input route, rows are genes or proteins and columns are cell-group IDs. The package transposes the supplied matrices when it detects non-empty `cellgroup` identifiers in the nodes CSV.
 
 ******5) Important alignment rules:******
 
@@ -103,9 +111,14 @@ If provided, samples are ordered by stage/index before export. Each sample in th
 ## Main Function: ringnet
 #### Description
 
+This section describes the installable R package. The examples below use `TOP_N = Inf` to match the current web builder’s uncapped behavior.
+
 Build per-community node/edge maps from an interaction network and multi-omics matrices, then export JSON.
 
 ****Usage****
+
+The example call below uses the uncapped setting.
+
 ```
 ringnet(graph_edges,
         graph_nodes,
@@ -114,9 +127,9 @@ ringnet(graph_edges,
         Data2 = NULL,
         Data3 = NULL,
         Data4 = NULL,
-        sample_group: = NULL,
+        sample_group = NULL,
         out_json,
-        TOP_N = 100,
+        TOP_N = Inf,
         KEEP_DIRECTED = TRUE,
         n_cores = max(1L, parallel::detectCores() - 1L))
 ```
@@ -126,21 +139,21 @@ ringnet(graph_edges,
 
 - `graph_nodes` (required): Path to nodes CSV. Must contain cellgroup or name.
 
-- `node_group` (optional): Path to community membership CSV. Must contain community and one of cellgroup/name/gene.
+- `node_group` (required): Path to community membership CSV. Must contain community and one of cellgroup/name/gene.
 
 - `Data1` (optional): Matrix CSV. A file containing continuous values for the outermost ring.
 
 - `Data2` (optional): Matrix CSV. A file containing continuous values for the second ring.
 
-- `Data3` (optional): Matrix CSV. A file containing integer values for the third ring.
+- `Data3` (optional): Matrix CSV. The R package uses this slot for SNV values.
 
-- `Data4` (optional): Matrix CSV. A file containing integer values for the innermost ring.
+- `Data4` (optional): Matrix CSV. The R package uses this slot for CNV values.
 
-- `sample_group:` (optional): Stage/index CSV. Two columns: sample + stage/index/group.sample Group: A file containing group information for individual bars in the ring (e.g., genes in a patient similarity network or patients in a gene-gene interaction network).
+- `sample_group` (optional): Stage/index CSV with a sample identifier and an integer stage, index, or group code for each bar in the ring (e.g., genes in a patient similarity network or patients in a gene–gene interaction network).
 
 - `out_json` (required): Output JSON path.
 
-- `TOP_N` (default: 100): Keep Top-N nodes per community ranked by mean expression (if expression is provided). If fewer nodes exist, keeps all.
+- `TOP_N`: Set to `Inf` to retain all nodes when using the standalone R package. The package source still defaults to 100 if this argument is omitted.
 
 - `KEEP_DIRECTED` (default: TRUE): Whether to treat graph as directed.
 
@@ -169,7 +182,7 @@ ringnet(graph_edges = edges_path,
         node_group = nodegroup_path,
         Data1 = expression,
         out_json = out_json,
-        TOP_N = 200,
+        TOP_N = Inf,
         KEEP_DIRECTED = TRUE)
 ```
 
@@ -180,11 +193,11 @@ ringnet( `graph_edges` = "data/edges.csv",
         `node_group` = "data/membership.csv",
         `Data1` = "data/expression.csv",
         `Data2` = "data/methylation.csv",
-        `Data3` = "data/cnv.csv",
-        `Data4` = "data/snv.csv",
+        `Data3` = "data/snv.csv",
+        `Data4` = "data/cnv.csv",
         `sample_group` = "data/stage.csv",
         `out_json` = "output/ringnet_community.json",
-        `TOP_N` = 150,
+        `TOP_N` = Inf,
         `KEEP_DIRECTED` = FALSE,
         `n_cores` = 8)
 ```
@@ -201,7 +214,7 @@ RingNet uses the intersection of:
 
 -  If your nodes.csv uses `cellgroup`, RingNet renames it to name and follow the process of single cell route.
 
-- If nodes contain cellgroup and it is non-empty, RingNet may transpose the expression matrix (the code detects a cellgroup-style mode and transposes expression accordingly). Ensure your expression file orientation matches your data conventions.
+- If the nodes CSV contains non-empty `cellgroup` identifiers, the R package transposes all supplied omics matrices. Ensure the original matrix columns contain the cell-group identifiers.
 
 ****Output JSON Schema****
 
@@ -216,6 +229,8 @@ The output JSON is a list of communities, each containing:
 - `edges`: list of edges (source, target, weight, w_raw, w_norm, w_z, optional interact_id),w_raw is the `original` weight value, w_norm is `min-max` weight value, and w_z is the `z-score` weight value.
 
 -  This JSON is designed to be consumed by downstream JavaScript visualization code.
+
+The HTML viewer directly loads the topology JSON, its index, and the binary sample values and layer statistics as needed. Adjust the layout, filters, and colors in the viewer, then use **Export → JSON · Current session** to save the configured view.
 
 ## Usage & Citation 
 If you find our work useful, please consider citing it:
